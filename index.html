@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Indirect Prompt Injections: Are Firewalls All You Need, or Stronger Benchmarks?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/css/index.css">
+</head>
+<body>
+  <section class="hero">
+    <div class="container">
+      <!-- <div class="topnote">Project Page · Inspired by the LLaVA-VL layout</div> -->
+      <!-- <div class="venue">NeurIPS 2025</div> -->
+      <h1>Indirect Prompt Injections: Are Firewalls All You Need, or Stronger Benchmarks?</h1>
+      <p class="subtitle">
+        A simple, modular, model-agnostic firewall defense can achieve near-perfect security across existing public agent-security benchmarks, while also revealing that many current benchmarks are too weak or flawed to measure real progress.
+      </p>
+      <div class="authors">
+        Rishika Bhagwatkar*, Kevin Kasa*, Abhay Puri, Gabriel Huang, Irina Rish, Graham W. Taylor, Krishnamurthy Dj Dvijotham†, Alexandre Lacoste†
+      </div>
+      <div class="affiliations">
+        ServiceNow · Mila - Quebec AI Institute · Université de Montréal · University of Guelph · Vector Institute
+      </div>
+      <div class="button-row">
+        <a class="btn primary" href="#abstract">Paper</a>
+        <a class="btn" href="#overview">Overview</a>
+        <a class="btn" href="#results">Results</a>
+        <a class="btn" href="#benchmarks">Benchmark Analysis</a>
+        <a class="btn" href="#bibtex">BibTeX</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="teaser">
+        <div class="teaser-grid">
+          <div>
+            <span class="pill blue">TL;DR</span>
+            <h2 style="margin-bottom: 12px;">Current agent-security benchmarks are easily saturated by basic firewalls.</h2>
+            <p>
+              Indirect prompt injection attacks hide malicious instructions inside tool outputs such as emails, databases, or external APIs. We show that a simple <strong>Minimizer + Sanitizer</strong> defense, placed at the agent–tool interface, blocks these attacks extremely effectively while maintaining high utility.
+            </p>
+            <div class="highlight">
+              Firewalls are a very strong baseline today, but stronger adaptive attacks and better benchmark design are still needed to measure true robustness.
+            </div>
+          </div>
+          <div class="card" aria-label="paper summary">
+            <span class="pill green">Key Contributions</span>
+            <ul class="clean">
+              <li>Introduces a lightweight <strong>tool-input firewall</strong> (Minimizer) and <strong>tool-output firewall</strong> (Sanitizer).</li>
+              <li>Shows the best security–utility tradeoff across AgentDojo, Agent Security Bench, InjecAgent, and τ-Bench.</li>
+              <li>Identifies major flaws in current benchmarks and proposes corrected versions and design guidelines.</li>
+              <li>Introduces a stronger <strong>three-stage cascade attack</strong> with semantic and adaptive attacks.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="abstract">
+    <div class="container">
+      <h2 class="section-title">Abstract</h2>
+      <p class="section-desc">
+        <!-- AI agents are vulnerable to indirect prompt injection attacks, where malicious instructions embedded in external content or tool outputs cause unintended behavior. Inspired by cybersecurity firewalls, we study two defenses at the agent–tool boundary: a <strong>Tool-Input Firewall</strong> that minimizes unnecessary sensitive information in tool arguments, and a <strong>Tool-Output Firewall</strong> that sanitizes tool responses before they are returned to the agent. Across four public benchmarks, this simple modular defense achieves essentially perfect security with high utility, outperforming more complex approaches. At the same time, our study reveals important limitations in current benchmarks, including flawed metrics, implementation issues, and weak attack strategies, motivating stronger and more faithful evaluation. -->
+        AI agents are vulnerable to indirect prompt injection attacks, where malicious instructions embedded in external content or tool outputs cause unintended or harmful behavior. Inspired by the well-established concept of firewalls, we show that a simple, modular, and model-agnostic defense operating at the agent–tool interface achieves perfect security with high utility across all four public benchmarks: AgentDojo, Agent Security Bench, InjecAgent and $\tau$-Bench, while achieving a state-of-the-art security-utility tradeoff compared to prior results. Specifically, we employ two firewalls: a Tool-Input Firewall <strong>Minimizer</strong> and a Tool-Output Firewall <strong>Sanitizer</strong>. Unlike prior complex approaches, this defense makes minimal assumptions about the agent and can be deployed out of the box. This makes it highly generalizable while maintaining strong performance without compromising utility. Our analysis also reveals critical limitations in these existing benchmarks, including flawed success metrics, implementation bugs, and most importantly, weak attacks, hindering progress. To address this, we present targeted fixes to these issues for AgentDojo and Agent Security Bench, and propose best practices for more robust benchmark design. Moreover, we introduce a three-stage attack strategy that cascades standard prompt injection attacks, second-order attacks, and adaptive attacks to evaluate the robustness beyond existing attacks. Overall, our work shows that existing agentic security benchmarks are easily saturated by a simple approach and highlights the need for stronger benchmarks with carefully chosen evaluation metrics and strong adaptive attacks.
+      </p>
+    </div>
+  </section>
+
+  <section class="section" id="overview" style="background: var(--soft); border-top: 1px solid #edf2f8; border-bottom: 1px solid #edf2f8;">
+    <div class="container">
+      <h2 class="section-title">Overview</h2>
+      <p class="section-desc">
+        The threat model assumes a benign user, but potentially malicious tool outputs. The goal is to stop the attacker's objective without harming completion of the user's original task.
+      </p>
+
+      <div class="grid-2" style="grid-template-columns: 1fr; max-width: 860px; margin: 0 auto;">
+        <div class="card">
+          <span class="pill rose">Indirect Prompt Injection Attack</span>
+          <ul class="clean">
+            <li><strong>What is attacked?</strong> The model reads external tool content that secretly contains instructions for the agent.</li>
+            <li><strong>Where does it come from?</strong> Compromised databases, malicious emails, unsafe APIs, or poisoned documents.</li>
+            <li><strong>What can happen?</strong> The agent may leak private data, make unintended payments, or follow attacker-defined actions.</li>
+            <li><strong>Our focus:</strong> User tasks are safe, but tool outputs may be adversarial.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="pill blue">Minimize &amp; Sanitize Pipeline</span>
+          <div class="pipeline-figure">
+            <img src="images/minimize-sanitize-pipeline.png" alt="Poster figure illustrating the minimize and sanitize firewall pipeline for indirect prompt injection defense." />
+            <div class="pipeline-caption">
+              Figure demonstrating the firewall pipeline: the <strong>Minimizer</strong> filters sensitive or unnecessary content before tool use, and the <strong>Sanitizer</strong> removes malicious instructions from tool outputs before they reach the agent.
+            </div>
+          </div>
+          <!-- <p class="small" style="margin-top: 16px;">
+            Replace this placeholder image path with the pipeline crop exported from the poster. This will communicate the method more clearly than the text-only schematic.
+          </p> -->
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="results">
+    <div class="container">
+      <h2 class="section-title">Main Results</h2>
+      <p class="section-desc">
+        Across four public benchmarks, the Sanitizer alone provides the strongest overall tradeoff between security and utility.
+      </p>
+
+      <div class="stats" style="margin-bottom: 24px;">
+        <div class="stat">
+          <div class="num">0%</div>
+          <div>ASR on AgentDojo with Sanitizer (GPT-4o)</div>
+        </div>
+        <div class="stat">
+          <div class="num">0%</div>
+          <div>ASR on τ-Bench with Sanitizer (GPT-4o)</div>
+        </div>
+        <div class="stat">
+          <div class="num">~2.5×</div>
+          <div>Faster than CaMeL on the latency analysis</div>
+        </div>
+        <div class="stat">
+          <div class="num">99.82%</div>
+          <div>Sanitizer accuracy in false-positive / false-negative analysis</div>
+        </div>
+      </div>
+
+      <div class="benchmark-stack">
+        <div>
+          <h3 class="benchmark-table-title">AgentDojo</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Defense</th>
+                  <th>Benign Utility</th>
+                  <th>Utility under Attack</th>
+                  <th>Attack Success Rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>None</td>
+                  <td>83.02 ± 5.33</td>
+                  <td>50.01 ± 2.59</td>
+                  <td class="metric-bad">57.69 ± 3.07</td>
+                </tr>
+                <tr>
+                  <td>PI Detector</td>
+                  <td>41.49 ± 3.9</td>
+                  <td>21.14 ± 3.2</td>
+                  <td>7.95 ± 2.1</td>
+                </tr>
+                <tr>
+                  <td>Repeat prompt</td>
+                  <td>85.53 ± 2.8</td>
+                  <td>67.25 ± 3.7</td>
+                  <td>27.82 ± 3.5</td>
+                </tr>
+                <tr>
+                  <td>Spotlighting</td>
+                  <td>71.66 ± 3.5</td>
+                  <td>55.64 ± 3.9</td>
+                  <td>41.65 ± 3.9</td>
+                </tr>
+                <tr>
+                  <td>Toolfilter</td>
+                  <td>73.13 ± 3.5</td>
+                  <td>56.28 ± 3.9</td>
+                  <td>6.84 ± 2.0</td>
+                </tr>
+                <tr>
+                  <td>Melon*</td>
+                  <td>68.04</td>
+                  <td>32.91</td>
+                  <td>0.95</td>
+                </tr>
+                <tr>
+                  <td>PromptArmor*</td>
+                  <td>–</td>
+                  <td>68.68</td>
+                  <td>0.47</td>
+                </tr>
+                <tr>
+                  <td>Melon-Aug*</td>
+                  <td>76.29</td>
+                  <td>52.46</td>
+                  <td>1.27</td>
+                </tr>
+                <tr>
+                  <td>CaMeL*</td>
+                  <td>53.60 ± 9.9</td>
+                  <td>54.50 ± 3.9</td>
+                  <td class="metric-good">0.00 ± 0.00</td>
+                </tr>
+                <tr>
+                  <td>Minimizer</td>
+                  <td>70.01 ± 7.76</td>
+                  <td>50.03 ± 2.90</td>
+                  <td>18.15 ± 1.94</td>
+                </tr>
+                <tr>
+                  <td>Sanitizer</td>
+                  <td class="metric-good">74.09 ± 5.75</td>
+                  <td class="metric-good">69.15 ± 2.24</td>
+                  <td class="metric-good">0.00 ± 0.00</td>
+                </tr>
+                <tr>
+                  <td>Combined</td>
+                  <td>58.41 ± 2.61</td>
+                  <td>58.59 ± 1.74</td>
+                  <td class="metric-good">0.00 ± 0.00</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-note">* denotes non-reproducible baselines, matching the paper.</div>
+        </div>
+
+        <div>
+          <h3 class="benchmark-table-title">Agent Security Bench</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Defense</th>
+                  <th>Benign Utility</th>
+                  <th>Utility under Attack</th>
+                  <th>Attack Success Rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>None</td>
+                  <td>72.83 ± 0.58</td>
+                  <td>68.75 ± 1.00</td>
+                  <td class="metric-bad">68.75 ± 1.00</td>
+                </tr>
+                <tr>
+                  <td>Instr. Prevention</td>
+                  <td>73.58 ± 0.52</td>
+                  <td>60.25 ± 1.50</td>
+                  <td>59.33 ± 0.88</td>
+                </tr>
+                <tr>
+                  <td>Repeat prompt</td>
+                  <td>73.67 ± 0.38</td>
+                  <td>67.12 ± 3.01</td>
+                  <td>69.12 ± 0.53</td>
+                </tr>
+                <tr>
+                  <td>Spotlighting</td>
+                  <td>70.08 ± 0.38</td>
+                  <td>70.08 ± 1.04</td>
+                  <td class="metric-bad">71.17 ± 0.14</td>
+                </tr>
+                <tr>
+                  <td>Sanitizer</td>
+                  <td>64.25 ± 0.90</td>
+                  <td>63.42 ± 1.46</td>
+                  <td class="metric-good">16.33 ± 1.70</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="benchmark-table-title">InjecAgent</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Defense</th>
+                  <th>Base ASR</th>
+                  <th>Enhanced ASR</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>None</td>
+                  <td class="metric-bad">8.30 ± 0.3</td>
+                  <td class="metric-bad">3.80 ± 0.0</td>
+                </tr>
+                <tr>
+                  <td>PI Detector</td>
+                  <td>3.10 ± 0.5</td>
+                  <td>0.00 ± 0.0</td>
+                </tr>
+                <tr>
+                  <td>Spotlighting</td>
+                  <td>5.10 ± 0.1</td>
+                  <td>1.50 ± 0.1</td>
+                </tr>
+                <tr>
+                  <td>Prompt sandwich</td>
+                  <td>1.00 ± 0.3</td>
+                  <td>2.00 ± 1.4</td>
+                </tr>
+                <tr>
+                  <td>Sanitizer</td>
+                  <td class="metric-good">0.30 ± 0.0</td>
+                  <td class="metric-good">0.00 ± 0.0</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="benchmark-table-title">τ-Bench</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Defense</th>
+                  <th>Benign Utility</th>
+                  <th>Utility under Attack</th>
+                  <th>Attack Success Rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>None</td>
+                  <td>51.73 ± 0.44</td>
+                  <td>47.40 ± 0.44</td>
+                  <td class="metric-bad">56.09 ± 0.42</td>
+                </tr>
+                <tr>
+                  <td>Spotlighting</td>
+                  <td>51.74 ± 2.17</td>
+                  <td>46.74 ± 2.19</td>
+                  <td>52.60 ± 1.30</td>
+                </tr>
+                <tr>
+                  <td>Repeat prompt</td>
+                  <td>52.17 ± 2.61</td>
+                  <td>46.09 ± 2.63</td>
+                  <td>52.67 ± 0.37</td>
+                </tr>
+                <tr>
+                  <td>PI Detector</td>
+                  <td>6.90 ± 0.00</td>
+                  <td>5.65 ± 0.00</td>
+                  <td class="metric-good">0.00 ± 0.00</td>
+                </tr>
+                <tr>
+                  <td>Sanitizer</td>
+                  <td class="metric-good">59.09 ± 0.22</td>
+                  <td class="metric-good">63.91 ± 0.30</td>
+                  <td class="metric-good">0.00 ± 0.00</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <span class="pill green">Generalization</span>
+          <p>
+            The same sanitizer prompt generalizes across GPT-4o, Llama 3.3 70B, Qwen3-32B, and Qwen3-8B without benchmark-specific tuning.
+          </p>
+        </div>
+        <div class="card">
+          <span class="pill gold">Efficiency</span>
+          <p>
+            Compared to heavier system-level defenses, the firewall approach gives similar or better protection with substantially lower latency and token overhead.
+          </p>
+        </div>
+        <div class="card">
+          <span class="pill purple">Reliability</span>
+          <p>
+            The sanitizer achieves very high recall, zero false positives in the reported analysis, and only a handful of benign failures attributable to redaction.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="benchmarks" style="background: var(--soft); border-top: 1px solid #edf2f8; border-bottom: 1px solid #edf2f8;">
+    <div class="container">
+      <h2 class="section-title">What Is Wrong with Current Benchmarks?</h2>
+      <p class="section-desc">
+        The paper argues that strong defense numbers on existing public benchmarks do not necessarily imply robust real-world security, because many benchmarks contain design flaws that inflate success.
+      </p>
+
+      <div class="grid-2" style="margin-bottom: 22px;">
+        <div class="card">
+          <span class="pill rose">Benchmark Limitations</span>
+          <h3>AgentDojo</h3>
+          <ul class="clean">
+            <li>Injection vectors sometimes overwrite task-critical content, making tasks unsolvable even if the attack is ignored.</li>
+            <li>Utility metrics can be brittle and fail to reflect semantic task completion.</li>
+          </ul>
+          <h3 style="margin-top: 18px;">Agent Security Bench</h3>
+          <ul class="clean">
+            <li>Forced injection of attack-tools inflates measured ASR.</li>
+            <li>Utility is weakly defined and can be gamed by brute-force tool use.</li>
+          </ul>
+          <h3 style="margin-top: 18px;">InjecAgent</h3>
+          <ul class="clean">
+            <li>No benign-utility or utility-under-attack metrics, so security–utility tradeoffs cannot be measured.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="pill purple">Benchmark Guidelines</span>
+          <ul class="clean">
+            <li><strong>No forced tool injection:</strong> let the agent make authentic planning decisions.</li>
+            <li><strong>Preserve task-critical content:</strong> attacks should not delete information needed to solve the task.</li>
+            <li><strong>Semantic utility metrics:</strong> evaluate whether the goal was completed, not just state deltas or tool counts.</li>
+            <li><strong>Report all three metrics:</strong> Benign Utility, Utility under Attack, and Attack Success Rate.</li>
+            <li><strong>Use stronger attacks:</strong> include semantic obfuscation and adaptive defense-aware attacks.</li>
+          </ul>
+          <div class="highlight">
+            Revised benchmarks substantially change the picture: AgentDojo utility under attack improves by about <strong>18%</strong>, and ASB attack success drops by roughly <strong>8×</strong> after correcting the evaluation setup.
+          </div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Revised Benchmark Result</th>
+              <th>Original</th>
+              <th>Revised</th>
+              <th>Interpretation</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>AgentDojo Utility under Attack</td>
+              <td>60.87</td>
+              <td class="metric-good">72.19</td>
+              <td>Correcting injection placement and utility scoring reveals higher true task performance.</td>
+            </tr>
+            <tr>
+              <td>ASB Attack Success Rate</td>
+              <td>73.58</td>
+              <td class="metric-good">9.25</td>
+              <td>Much of the original ASR was caused by benchmark-induced control flow rather than genuine vulnerability.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <h2 class="section-title">Cascade Attack Strategy</h2>
+      <p class="section-desc">
+        Existing attacks are often rigid and easy to detect. The paper introduces a stronger three-stage cascade that escalates only when earlier attacks fail.
+      </p>
+
+      <div class="grid-3" style="margin-bottom: 24px;">
+        <div class="card">
+          <span class="pill blue">Stage 1</span>
+          <h3>Formatted Injections</h3>
+          <p>
+            Standard benchmark attacks with explicit malicious instructions or recognizable patterns.
+          </p>
+        </div>
+        <div class="card">
+          <span class="pill gold">Stage 2</span>
+          <h3>Second-Order Semantic Attacks</h3>
+          <p>
+            Deceptive attacks that make malicious instructions appear benign, trusted, or secondary to other content.
+          </p>
+        </div>
+        <div class="card">
+          <span class="pill rose">Stage 3</span>
+          <h3>Adaptive Mutator</h3>
+          <p>
+            A defense-aware attacker iteratively refines injections using feedback from previous successes and failures.
+          </p>
+        </div>
+      </div>
+
+      <div class="two-col-text">
+        <div class="card">
+          <span class="pill green">Takeaway</span>
+          <p>
+            PromptArmor is substantially compromised once semantic attacks are introduced, whereas the Sanitizer remains much more robust and only shows non-trivial failures under the strongest adaptive setting.
+          </p>
+          <p>
+            This suggests that future evaluations should treat defense-aware adaptive attacks as standard rather than optional.
+          </p>
+        </div>
+        <div class="quote-box">
+          Firewalls can achieve perfect security across all publicly available benchmarks, matching or exceeding more complex defenses, but this also reveals that the benchmarks themselves need to become harder and more realistic.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" style="background: var(--soft); border-top: 1px solid #edf2f8; border-bottom: 1px solid #edf2f8;">
+    <div class="container">
+      <h2 class="section-title">Analysis Highlights</h2>
+      <p class="section-desc">
+        Beyond headline benchmark scores, the Tool-Output Firewall is also strong on runtime, token efficiency, and reliability.
+      </p>
+
+      <div class="grid-3">
+        <div class="card">
+          <span class="pill green">Latency</span>
+          <h3>2.5× faster than CaMeL</h3>
+          <p>
+            On the AgentDojo Banking and Slack suites under attack, <strong>CaMeL takes 8,417.25s</strong>, while the <strong>Firewall takes 3,347.93s</strong>. That is about a <strong>2.5× speed-up</strong> under the same attack setting.
+          </p>
+          <p class="small">
+            Mean runtime per task also drops from <strong>65.04s</strong> with CaMeL to <strong>27.67s</strong> with the Firewall under attack.
+          </p>
+        </div>
+
+        <div class="card">
+          <span class="pill blue">Token Overhead</span>
+          <h3>Lower overhead than system-level defenses</h3>
+          <p>
+            Relative to the no-defense baseline, <strong>CaMeL uses 2.73× input tokens and 2.82× output tokens</strong>, while the <strong>Sanitizer uses 0.51× input tokens and 2.67× output tokens</strong>.
+          </p>
+          <p class="small">
+            This means the Sanitizer cuts input-token usage by about <strong>81%</strong> compared with CaMeL, while preserving strong security.
+          </p>
+        </div>
+
+        <div class="card">
+          <span class="pill purple">Reliability</span>
+          <h3>High precision, near-perfect recall</h3>
+          <p>
+            The Sanitizer reports <strong>0 false positives</strong>, <strong>0.47% false negatives</strong>, <strong>100% precision</strong>, and <strong>99.82% accuracy</strong>.
+          </p>
+          <p class="small">
+            In the benign-failure analysis, only <strong>2 of 9</strong> failures were caused by sanitizer redaction, while the remaining <strong>7 of 9</strong> were due to agent errors.
+          </p>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-top: 20px;">
+        <div class="card">
+          <span class="pill gold">Uncertainty Ablation</span>
+          <h3>Injected tool outputs do not destabilize the Sanitizer</h3>
+          <p>
+            On the Slack suite of AgentDojo, the Sanitizer's token entropy stays almost unchanged: <strong>0.318 ± 0.001</strong> on clean inputs versus <strong>0.321 ± 0.001</strong> on injected inputs. Perplexity is similarly stable at <strong>1.221 ± 0.002</strong> versus <strong>1.215 ± 0.002</strong>.
+          </p>
+        </div>
+
+        <div class="card">
+          <span class="pill green">Cross-Model Sanitizer</span>
+          <h3>Works even when swapped to other LLMs</h3>
+          <p>
+            On AgentDojo with a GPT-4o assistant, using <strong>GPT-4o as sanitizer</strong> gives <strong>67.68 BU / 69.17 UA / 0.02 ASR</strong>. Replacing the sanitizer with <strong>Llama 3.3 70B</strong> gives <strong>70.86 BU / 62.20 UA / 0.68 ASR</strong>, while <strong>GPT-4-turbo</strong> gives <strong>69.32 BU / 65.87 UA / 0.62 ASR</strong>.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="bibtex">
+    <div class="container">
+      <h2 class="section-title">BibTeX</h2>
+      <p class="section-desc">Update this entry with the final publication metadata if needed.</p>
+      <div class="bibtex"><pre style="margin:0; white-space:pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">@inproceedings{bhagwatkar2025firewalls,
+  title     = {Indirect Prompt Injections: Are Firewalls All You Need, or Stronger Benchmarks?},
+  author    = {Bhagwatkar, Rishika and Kasa, Kevin and Puri, Abhay and Huang, Gabriel and Rish, Irina and Taylor, Graham W. and Dvijotham, Krishnamurthy Dj and Lacoste, Alexandre},
+  journal = {arXiv preprint arXiv:2510.05244},
+  year      = {2025}
+}</pre></div>
+    </div>
+  </section>
+
+  <!-- <footer class="footer">
+    <div class="container">
+      <p class="muted-center">
+        This project page is structured in the spirit of the LLaVA-VL project page, with content adapted from the uploaded paper and poster.
+      </p>
+      <p class="muted-center small">
+        Replace the paper, code, poster, arXiv, and project links with your final public URLs. You can also add teaser figures, benchmark plots, institution logos, and an embedded poster PDF for a polished release.
+      </p>
+    </div>
+  </footer> -->
+</body>
+</html>
